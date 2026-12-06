@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="white">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#ffffff" />
+  <meta name="description" content="点我 — 极简、高效的在线记事本。" />
+  <meta name="dianwo-api" content="" />
+  <title>点我 记事本</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2032%2032'%3E%3Ccircle%20cx%3D'16'%20cy%3D'16'%20r%3D'14'%20fill%3D'%231f2328'%2F%3E%3Ccircle%20cx%3D'16'%20cy%3D'16'%20r%3D'4.5'%20fill%3D'%23ffffff'%2F%3E%3C%2Fsvg%3E" />
+  <link rel="stylesheet" href="assets/css/base.css" />
+  <link rel="stylesheet" href="assets/css/components.css" />
+  <link rel="stylesheet" href="assets/css/app.css" />
+  <link rel="stylesheet" href="assets/css/polish.css" />
+  <script>
+    (function () {
+      try {
+        var raw = localStorage.getItem("dianwo.theme.v1");
+        var state = raw ? JSON.parse(raw) : {};
+        var id = state.theme || "white";
+        if (state.mode === "system") {
+          id = window.matchMedia("(prefers-color-scheme: dark)").matches
+            ? state.dark || "dark"
+            : state.light || "white";
+        }
+        var dark = id === "dark" || id === "midnight";
+        if (String(id).indexOf("custom:") === 0) {
+          var custom = (state.customThemes || []).find(function (item) {
+            return "custom:" + item.id === id;
+          });
+          if (custom) {
+            var hex = String(custom.colors.bg || "#ffffff").replace("#", "");
+            if (hex.length === 3) hex = hex.split("").map(function (c) { return c + c; }).join("");
+            var r = parseInt(hex.slice(0, 2), 16) / 255;
+            var g = parseInt(hex.slice(2, 4), 16) / 255;
+            var b = parseInt(hex.slice(4, 6), 16) / 255;
+            var lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            dark = lum < 0.4;
+            id = dark ? "dark" : "white";
+          }
+        }
+        document.documentElement.dataset.theme = id;
+        document.documentElement.dataset.density = state.density || "comfortable";
+        var css = localStorage.getItem("dianwo.theme.css");
+        if (css) {
+          var style = document.createElement("style");
+          style.id = "theme-boot";
+          style.textContent = css;
+          document.head.appendChild(style);
+        }
+      } catch (error) {
+        /* theme boot is best-effort */
+      }
+    })();
+  </script>
+</head>
+<body class="app-body">
+  <div class="app">
+    <header class="topbar">
+      <button class="icon-btn topbar-mobile-menu" id="mobileMenuBtn" type="button" aria-label="打开导航" data-icon="menu"></button>
+      <button class="icon-btn topbar-sidebar-toggle" id="sidebarToggleBtn" type="button" aria-label="收起侧栏" data-tooltip="收起侧栏" data-icon="panel-left"></button>
+      <div class="topbar-brand">
+        <span class="topbar-wordmark">点我</span>
+      </div>
+      <div class="topbar-search">
+        <div class="search-box">
+          <span data-icon="search"></span>
+          <input id="globalSearch" type="search" placeholder="搜索笔记、标签…" autocomplete="off" spellcheck="false" aria-label="搜索笔记" />
+          <span class="search-kbd"><span class="kbd">Ctrl</span><span class="kbd">K</span></span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn search-mobile-btn" id="mobileSearchBtn" type="button" aria-label="搜索" data-icon="search"></button>
+        <button class="icon-btn" id="themeQuickBtn" type="button" aria-label="切换明暗主题"></button>
+        <button class="topbar-avatar-btn" id="accountBtn" type="button" aria-label="账户菜单">
+          <span class="avatar avatar-sm" id="avatarMini">N</span>
+          <span data-icon="chevron-down"></span>
+        </button>
+      </div>
+    </header>
+
+    <div class="workspace" id="workspace">
+      <aside class="sidebar" id="sidebar" aria-label="侧边导航">
+        <div class="side-group" id="navGroup"></div>
+
+        <div class="side-group">
+          <div class="side-label">
+            <span>笔记本</span>
+            <button type="button" id="newNotebookBtn" aria-label="新建笔记本" data-icon="plus"></button>
+          </div>
+          <div id="notebookList"></div>
+        </div>
+
+        <div class="side-group">
+          <div class="side-label"><span>标签</span></div>
+          <div class="side-tags" id="tagList"></div>
+        </div>
+
+        <div class="side-foot">
+          <div class="side-storage">
+            <div class="side-storage-head">
+              <strong id="storageLabel">本地存储</strong>
+              <span id="storageValue">0 KB</span>
+            </div>
+            <div class="storage-bar"><i id="storageBar" style="width:0%"></i></div>
+          </div>
+        </div>
+      </aside>
+
+      <section class="list-pane" id="listPane" aria-label="笔记列表">
+        <div class="list-head">
+          <div class="list-title-row">
+            <div class="list-title">
+              <h1 id="listTitle">全部笔记</h1>
+              <span class="count" id="listCount">0</span>
+              <span class="note-limit" id="noteLimitHint" hidden></span>
+            </div>
+            <div class="list-head-actions">
+              <button class="icon-btn" id="sortBtn" type="button" aria-label="排序" data-tooltip="排序" data-icon="sliders"></button>
+              <button class="btn btn-primary btn-sm" id="newNoteBtn" type="button">
+                <span data-icon="plus"></span><span>新建</span>
+              </button>
+              <button class="btn btn-secondary btn-sm" id="emptyTrashBtn" type="button" hidden>
+                <span data-icon="trash"></span><span>清空</span>
+              </button>
+            </div>
+          </div>
+          <div class="list-filters" id="filterChips"></div>
+        </div>
+        <div class="announcement-banner" id="announcementBanner" hidden>
+          <span class="announcement-mark" data-icon="info"></span>
+          <span class="announcement-text" id="announcementText"></span>
+        </div>
+        <div class="list-scroll" id="noteList"></div>
+      </section>
+
+      <main class="editor-pane" id="editorPane">
+        <div class="editor-empty" id="editorEmpty">
+          <h2>开始记录</h2>
+          <p>选择一篇笔记，或新建一篇。</p>
+          <div class="empty-actions">
+            <button class="btn btn-primary" id="emptyNewBtn" type="button">
+              <span data-icon="plus"></span><span>新建笔记</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="editor-shell" id="editorShell" hidden>
+          <div class="editor-head">
+            <button class="icon-btn editor-back" id="editorBackBtn" type="button" aria-label="返回列表" data-icon="arrow-left"></button>
+            <div class="editor-breadcrumb" id="editorBreadcrumb"></div>
+            <div class="editor-head-actions">
+              <button class="icon-btn optional-action" id="starBtn" type="button" aria-label="收藏" data-tooltip="收藏"></button>
+              <button class="btn btn-ghost btn-sm optional-action" id="shareBtn" type="button">
+                <span data-icon="share"></span><span>分享</span>
+              </button>
+              <button class="icon-btn" id="noteMoreBtn" type="button" aria-label="更多操作" data-tooltip="更多" data-icon="more-horizontal"></button>
+            </div>
+          </div>
+
+          <div class="editor-scroll" id="editorScroll">
+            <div class="editor-doc">
+              <textarea class="editor-title" id="noteTitle" rows="1" placeholder="无标题笔记" maxlength="200"></textarea>
+              <div class="editor-meta" id="editorMeta"></div>
+              <div class="editor-toolbar" id="editorToolbar" role="toolbar" aria-label="编辑器工具栏"></div>
+              <div class="editor-content prose" id="editorRich" contenteditable="true" data-placeholder="开始写下此刻的想法…"></div>
+              <div class="md-shell" id="mdShell" hidden>
+                <div class="md-pane md-pane--source">
+                  <div class="md-pane-label">
+                    <span>纯文本</span>
+                    <span class="md-pane-hint">支持 Markdown</span>
+                  </div>
+                  <textarea class="md-source" id="mdSource" spellcheck="false" aria-label="纯文本内容"></textarea>
+                </div>
+                <div class="md-pane md-pane--preview">
+                  <div class="md-pane-label"><span>预览</span><span data-icon="eye"></span></div>
+                  <div class="md-preview" id="mdPreview"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="editor-status">
+            <div class="status-left">
+              <span class="status-saved" id="saveStatus"></span>
+              <span id="wordCount">0 字</span>
+            </div>
+            <div class="status-right">
+              <span id="modeLabel">纯文本</span>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div class="sidebar-overlay" id="sidebarOverlay"></div>
+  <script type="module" src="assets/js/app.js"></script>
+</body>
+</html>

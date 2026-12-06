@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="white">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#ffffff" />
+  <meta name="description" content="点我 分享的笔记。" />
+  <meta name="dianwo-api" content="" />
+  <meta name="robots" content="noindex" />
+  <title>分享的笔记</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2032%2032'%3E%3Ccircle%20cx%3D'16'%20cy%3D'16'%20r%3D'14'%20fill%3D'%231f2328'%2F%3E%3Ccircle%20cx%3D'16'%20cy%3D'16'%20r%3D'4.5'%20fill%3D'%23ffffff'%2F%3E%3C%2Fsvg%3E" />
+  <link rel="stylesheet" href="assets/css/base.css" />
+  <link rel="stylesheet" href="assets/css/components.css" />
+  <link rel="stylesheet" href="assets/css/app.css" />
+  <link rel="stylesheet" href="assets/css/share.css" />
+  <link rel="stylesheet" href="assets/css/polish.css" />
+  <script>
+    (function () {
+      try {
+        var raw = localStorage.getItem("dianwo.theme.v1");
+        var state = raw ? JSON.parse(raw) : {};
+        var id = state.theme || "white";
+        if (state.mode === "system") {
+          id = window.matchMedia("(prefers-color-scheme: dark)").matches
+            ? state.dark || "dark"
+            : state.light || "white";
+        }
+        var dark = id === "dark" || id === "midnight";
+        if (String(id).indexOf("custom:") === 0) {
+          var custom = (state.customThemes || []).find(function (item) {
+            return "custom:" + item.id === id;
+          });
+          if (custom) {
+            var hex = String(custom.colors.bg || "#ffffff").replace("#", "");
+            if (hex.length === 3) hex = hex.split("").map(function (c) { return c + c; }).join("");
+            var r = parseInt(hex.slice(0, 2), 16) / 255;
+            var g = parseInt(hex.slice(2, 4), 16) / 255;
+            var b = parseInt(hex.slice(4, 6), 16) / 255;
+            var lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            dark = lum < 0.4;
+            id = dark ? "dark" : "white";
+          }
+        }
+        document.documentElement.dataset.theme = id;
+        document.documentElement.dataset.density = state.density || "comfortable";
+        var css = localStorage.getItem("dianwo.theme.css");
+        if (css) {
+          var style = document.createElement("style");
+          style.id = "theme-boot";
+          style.textContent = css;
+          document.head.appendChild(style);
+        }
+      } catch (error) {
+        /* theme boot is best-effort */
+      }
+    })();
+  </script>
+</head>
+<body class="share-body">
+  <header class="share-topbar">
+    <a class="share-brand" href="index.html">
+      <span>点我</span>
+    </a>
+    <div class="share-actions">
+      <button class="icon-btn" id="shareThemeBtn" type="button" aria-label="切换主题" data-tooltip="切换主题"></button>
+    </div>
+  </header>
+
+  <main class="share-main" id="shareMain">
+    <div class="share-loading">
+      <div class="skeleton is-title"></div>
+      <div class="skeleton is-meta"></div>
+      <div class="skeleton is-line" style="margin-top:34px"></div>
+      <div class="skeleton is-line"></div>
+      <div class="skeleton is-short"></div>
+    </div>
+  </main>
+
+  <script type="module" src="assets/js/share.js"></script>
+</body>
+</html>

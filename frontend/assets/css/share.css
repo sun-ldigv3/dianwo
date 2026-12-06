@@ -1,0 +1,361 @@
+.share-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--bg);
+}
+
+.share-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 56px;
+  padding: 0 max(18px, calc((100vw - 820px) / 2));
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.share-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.share-brand:hover {
+  text-decoration: none;
+}
+
+.share-brand .brand-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 29px;
+  height: 29px;
+  flex: none;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.share-brand .brand-logo svg {
+  width: 16px;
+  height: 16px;
+}
+
+.share-brand .share-badge {
+  margin-left: 2px;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.share-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.share-main {
+  flex: 1;
+  width: min(100%, 780px);
+  margin: 0 auto;
+  padding: 58px 24px 78px;
+}
+
+.share-doc {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.share-title {
+  margin-top: 14px;
+  font-size: clamp(30px, 4vw, 42px);
+  line-height: 1.16;
+  font-weight: 750;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.share-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 16px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.share-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.share-meta svg {
+  width: 13px;
+  height: 13px;
+}
+
+.share-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.share-tag {
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.share-divider {
+  height: 1px;
+  margin-top: 30px;
+  background: var(--border);
+}
+
+.share-content {
+  margin-top: 30px;
+}
+
+.share-content.prose {
+  font-size: calc(var(--font-size) + 1px);
+  line-height: 1.85;
+}
+
+.share-content.prose > :first-child {
+  margin-top: 0;
+}
+
+/* ------------------------------ Plain text ------------------------------ */
+
+.share-content.share-plain {
+  font-size: calc(var(--font-size) + 1px);
+  line-height: 1.85;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.share-raw-text {
+  width: min(100%, 820px);
+  margin: 0 auto;
+  padding: 48px 24px 80px;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: calc(var(--font-size) + 1px);
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+}
+
+/* ------------------------------ Code (JS) ------------------------------ */
+
+.share-code {
+  margin-top: 0;
+}
+
+.share-code-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--surface-2);
+}
+
+.share-code-lang {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.share-code-block {
+  margin: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--bg-subtle);
+  overflow: auto;
+}
+
+.share-code-block code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text);
+  white-space: pre;
+}
+
+.share-muted-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 34px;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.share-muted-note svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ------------------------------ Locked ------------------------------ */
+
+.share-lock {
+  max-width: 362px;
+  margin: 42px auto 0;
+}
+
+.share-lock-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+}
+
+.share-lock-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.share-lock h2 {
+  font-size: 22px;
+  line-height: 1.3;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+}
+
+.share-lock p {
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.share-lock form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.share-lock .hint {
+  margin-top: 14px;
+  text-align: center;
+}
+
+/* ------------------------------ Error / empty ------------------------------ */
+
+.share-error {
+  max-width: 380px;
+  margin: 56px auto 0;
+  text-align: center;
+}
+
+.share-error-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.share-error-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.share-error h1 {
+  font-size: 21px;
+  line-height: 1.3;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+}
+
+.share-error p {
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.share-error .btn {
+  margin-top: 20px;
+}
+
+/* ------------------------------ Loading ------------------------------ */
+
+.share-loading {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.share-loading .skeleton {
+  height: 12px;
+  margin-top: 12px;
+}
+
+.share-loading .skeleton.is-title {
+  width: 62%;
+  height: 34px;
+  margin-top: 0;
+}
+
+.share-loading .skeleton.is-meta {
+  width: 38%;
+}
+
+.share-loading .skeleton.is-line {
+  width: 100%;
+}
+
+.share-loading .skeleton.is-short {
+  width: 74%;
+}
+
+@media (max-width: 640px) {
+  .share-main {
+    padding: 38px 20px 56px;
+  }
+
+  .share-title {
+    font-size: 30px;
+  }
+}
