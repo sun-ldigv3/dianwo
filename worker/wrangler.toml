@@ -1,0 +1,19 @@
+name = "dianwo-api"
+main = "workers.js"
+compatibility_date = "2026-12-05"
+
+# Replace with the id returned by: wrangler d1 create dianwo-db
+[[d1_databases]]
+binding = "DB"
+database_name = "dianwo-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[vars]
+# Leave empty for wildcard CORS (any origin, no credentials).
+# Set to your Pages domain to restrict origins and allow credentials.
+CORS_ORIGIN = ""
+# Set to your frontend (Pages) origin: share.html lives there.
+# Leave empty ONLY for same-origin deployments.
+SITE_ORIGIN = ""
+
+# Set a real secret in production: wrangler secret put TOKEN_SECRET
