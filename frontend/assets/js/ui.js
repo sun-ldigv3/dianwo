@@ -192,11 +192,17 @@ export function confirmDialog({
       modal.close();
       resolve(false);
     });
-    $('[data-action="ok"]', modal.footer).addEventListener("click", () => {
+    const confirmBtn = $('[data-action="ok"]', modal.footer);
+    confirmBtn.addEventListener("click", () => {
+      if (confirmBtn.disabled) return;
+      confirmBtn.disabled = true;
       settled = true;
       modal.close();
       resolve(true);
     });
+    if (danger) {
+      $(".modal", modal.backdrop)?.setAttribute("role", "alertdialog");
+    }
   });
 }
 
@@ -208,6 +214,7 @@ export function promptDialog({
   confirmText = "确定",
   maxlength = 120,
   inputType = "text",
+  danger = false,
 } = {}) {
   return new Promise((resolve) => {
     let settled = false;
@@ -223,7 +230,7 @@ export function promptDialog({
       `,
       footer: `
         <button class="btn btn-secondary" data-action="cancel" type="button">取消</button>
-        <button class="btn btn-primary" data-action="ok" type="button">${escapeHtml(
+        <button class="btn ${danger ? "btn-danger" : "btn-primary"}" data-action="ok" type="button">${escapeHtml(
           confirmText
         )}</button>
       `,
@@ -291,23 +298,41 @@ export function openPopover({ anchor, html, className = "menu", onMount, onClose
   document.body.appendChild(node);
 
   const rect = anchor.getBoundingClientRect();
+  const vv = window.visualViewport;
+  const viewTop = vv ? vv.offsetTop : 0;
+  const viewHeight = vv ? vv.height : window.innerHeight;
+  const viewBottom = viewTop + viewHeight;
+  const scrollX = window.scrollX || 0;
+  const scrollY = window.scrollY || 0;
   const margin = 8;
+  const gap = 10;
   node.style.visibility = "hidden";
   node.style.left = "0px";
   node.style.top = "0px";
+  node.style.maxHeight = "none";
   const width = node.offsetWidth;
-  const height = node.offsetHeight;
+  const naturalHeight = node.offsetHeight;
   // Grow from the anchor's left edge so a wide menu still lines up with the
   // control that opened it; only flip to right-aligned when it would overflow.
-  let left = rect.left;
-  let top = rect.bottom + 10;
-  if (left + width > window.innerWidth - margin) {
-    left = Math.max(margin, rect.right - width);
+  let left = rect.left + scrollX;
+  if (rect.left + width > window.innerWidth - margin) {
+    left = Math.max(scrollX + margin, rect.right + scrollX - width);
   }
-  if (left < margin) left = margin;
-  if (top + height > window.innerHeight - margin) top = Math.max(margin, rect.top - height - 10);
+  if (left < scrollX + margin) left = scrollX + margin;
+  const spaceBelow = viewBottom - rect.bottom - gap - margin;
+  const spaceAbove = rect.top - viewTop - gap - margin;
+  const placeBelow = spaceBelow >= naturalHeight || spaceBelow >= spaceAbove;
+  const maxHeight = Math.max(
+    72,
+    Math.min(viewHeight - margin * 2, placeBelow ? spaceBelow : spaceAbove)
+  );
+  const height = Math.min(naturalHeight, maxHeight);
+  let top = placeBelow ? rect.bottom + gap : rect.top - gap - height;
+  top = Math.max(viewTop + margin, Math.min(top, viewBottom - margin - height));
+  node.style.maxHeight = `${Math.floor(maxHeight)}px`;
   node.style.left = `${Math.round(left)}px`;
-  node.style.top = `${Math.round(top)}px`;
+  node.style.top = `${Math.round(scrollY + top)}px`;
+  node.classList.toggle("is-scrollable", naturalHeight > maxHeight + 1);
   node.style.visibility = "";
 
   activePopover = { node, anchor, onClose };

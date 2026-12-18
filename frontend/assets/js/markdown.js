@@ -85,7 +85,7 @@ function parseTable(lines, start) {
   return { html: `<table>${head}${body}</table>`, next: i };
 }
 
-function parseList(lines, start) {
+function parseList(lines, start, ctx = { task: 0 }) {
   const first = lines[start].match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
   if (!first) return null;
   const baseIndent = first[1].length;
@@ -139,10 +139,13 @@ function parseList(lines, start) {
       break;
     }
 
-    const bodyHtml = bodyLines.length > 1 ? parseBlocks(bodyLines) : inline(bodyLines[0]);
+    const bodyHtml = bodyLines.length > 1 ? parseBlocks(bodyLines, ctx) : inline(bodyLines[0]);
     items.push({
       task,
-      html: task === null ? bodyHtml : `<input type="checkbox" disabled${task ? " checked" : ""} /> ${bodyHtml}`,
+      html:
+        task === null
+          ? bodyHtml
+          : `<input type="checkbox" disabled data-task-index="${ctx.task++}"${task ? " checked" : ""} /> ${bodyHtml}`,
       cls: task !== null ? (task ? "done" : "") : "",
     });
   }
@@ -157,7 +160,7 @@ function parseList(lines, start) {
   return { html, next: i };
 }
 
-function parseBlocks(lines) {
+function parseBlocks(lines, ctx = { task: 0 }) {
   let html = "";
   let i = 0;
 
@@ -205,12 +208,12 @@ function parseBlocks(lines) {
         quote.push(lines[i].replace(/^\s{0,3}>\s?/, ""));
         i += 1;
       }
-      html += `<blockquote>${parseBlocks(quote)}</blockquote>`;
+      html += `<blockquote>${parseBlocks(quote, ctx)}</blockquote>`;
       continue;
     }
 
     if (/^\s{0,3}([-*+]|\d+\.)\s+/.test(line)) {
-      const list = parseList(lines, i);
+      const list = parseList(lines, i, ctx);
       if (list) {
         html += list.html;
         i = list.next;
@@ -242,7 +245,7 @@ function parseBlocks(lines) {
 export function markdownToHtml(markdown = "") {
   const source = String(markdown).replace(/\r\n?/g, "\n");
   if (!source.trim()) return "";
-  return parseBlocks(source.split("\n"));
+  return parseBlocks(source.split("\n"), { task: 0 });
 }
 
 /* ------------------------------ HTML -> Markdown ------------------------------ */
@@ -264,7 +267,7 @@ function inlineMd(node) {
     if (child.nodeType !== Node.ELEMENT_NODE) return;
     const tag = child.tagName;
     if (tag === "BR") {
-      out += "  \n";
+      out += "\n";
     } else if (tag === "STRONG" || tag === "B") {
       out += `**${inlineMd(child)}**`;
     } else if (tag === "EM" || tag === "I") {
@@ -297,7 +300,7 @@ function inlineMd(node) {
 function blockMd(node, depth = 0) {
   if (node.nodeType === Node.TEXT_NODE) {
     const text = (node.nodeValue || "").trim();
-    return text ? escapeMd(text) : "";
+    return text ? `${escapeMd(text)}\n\n` : "";
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return "";
   const tag = node.tagName;
@@ -306,7 +309,7 @@ function blockMd(node, depth = 0) {
     return `${"#".repeat(Number(tag[1]))} ${inlineMd(node)}\n\n`;
   }
   if (tag === "P") return `${inlineMd(node)}\n\n`;
-  if (tag === "BR") return "  \n";
+  if (tag === "BR") return "\n";
   if (tag === "HR") return "---\n\n";
   if (tag === "BLOCKQUOTE") {
     const inner = Array.from(node.childNodes)

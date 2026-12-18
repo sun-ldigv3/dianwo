@@ -2,7 +2,7 @@ import { api, bootstrap, isDemoMode, isLocalMode, setLocalMode } from "./api.js"
 import { CONFIG } from "./config.js";
 import { DianwoEditor } from "./editor.js";
 import { icon, iconFilled } from "./icons.js";
-import { htmlToMarkdown } from "./markdown.js";
+import { htmlToMarkdown, markdownToPlain } from "./markdown.js";
 import { openSettings } from "./settings.js";
 import { storageUsage } from "./store.js";
 import {
@@ -59,8 +59,9 @@ const state = {
   query: "",
   filter: "all",
   sort: "updated",
+  listDensity: "comfortable",
   activeNoteId: null,
-  lastMode: "markdown",
+  lastMode: "plain",
   locked: false,
   dirty: false,
   discarded: false,
@@ -76,11 +77,12 @@ function autosaveDelayMs() {
 let editor = null;
 let saveTimer = 0;
 let savingPromise = null;
+let tagDeleting = false;
+const LIST_DENSITY_KEY = "dianwo.listDensity.v1";
 
 const VIEWS = {
   all: "全部笔记",
   starred: "收藏",
-  recent: "最近编辑",
   archived: "归档",
   trash: "回收站",
   notebook: "笔记本",
@@ -88,8 +90,8 @@ const VIEWS = {
 };
 
 const FORMAT_HINTS = {
-  text: "只显示文字，不解析 Markdown",
-  markdown: "渲染 Markdown 格式",
+  text: "纯文字只显示文字本身",
+  markdown: "Markdown 显示渲染结果",
 };
 
 const el = {};
@@ -98,6 +100,7 @@ const el = {};
    helper (including the boot timing constants) is initialised. */
 
 async function boot() {
+  setupViewportHeight();
   hydrateIcons();
   bindShellEvents();
   updateThemeIcon();
@@ -122,7 +125,7 @@ async function boot() {
     state.settings = settingsResult.settings || {};
     state.announcement = announcementResult.announcement || null;
     state.sort = state.settings.sort || "updated";
-    state.lastMode = state.settings.defaultEditorMode === "plain" ? "plain" : "markdown";
+    state.lastMode = state.settings.defaultEditorMode === "markdown" ? "markdown" : "plain";
     setDateFormatMode(state.settings.dateFormat);
     applyStorageVisibility();
   } catch (error) {
@@ -147,8 +150,18 @@ async function boot() {
   renderAll();
   bindAppEvents();
   updateStorage();
-  ensureInitialNote();
   hideBootLoading();
+}
+
+function setupViewportHeight() {
+  const viewport = window.visualViewport;
+  if (!viewport) return;
+  const update = () => {
+    document.documentElement.style.setProperty("--app-height", `${Math.round(viewport.height)}px`);
+  };
+  viewport.addEventListener("resize", update);
+  viewport.addEventListener("scroll", update);
+  update();
 }
 
 const BOOT_MIN_MS = 360;
@@ -171,7 +184,6 @@ function startBootWatchdog() {
 function applySpellcheck() {
   if (!editor) return;
   const on = Boolean(state.settings.spellcheck);
-  editor.rich.spellcheck = on;
   editor.mdSource.spellcheck = on;
 }
 
@@ -208,10 +220,10 @@ function cacheElements() {
     "workspace", "sidebar", "sidebarOverlay", "navGroup", "notebookList", "tagList",
     "storageLabel", "storageValue", "storageBar", "listPane", "listTitle",
     "listCount", "noteLimitHint", "announcementBanner", "announcementText",
-    "sortBtn", "newNoteBtn", "emptyTrashBtn", "filterChips", "noteList",
-    "editorPane", "editorEmpty", "editorShell", "editorBackBtn", "editorBreadcrumb",
+    "sortBtn", "densityBtn", "newNoteBtn", "emptyTrashBtn", "deleteTagBtn", "filterChips", "noteList",
+    "editorPane", "editorEmpty", "editorEmptyTitle", "editorShell", "editorBackBtn", "editorBreadcrumb",
     "starBtn", "shareBtn", "noteMoreBtn", "editorScroll", "noteTitle", "editorMeta",
-    "editorToolbar", "editorRich", "mdShell", "mdSource", "mdPreview", "saveStatus",
+    "editorToolbar", "mdShell", "mdSource", "mdPreview", "saveStatus",
     "saveNowBtn", "wordCount", "modeLabel", "globalSearch", "mobileSearchBtn",
     "mobileMenuBtn", "themeQuickBtn", "accountBtn", "avatarMini",
     "newNotebookBtn", "emptyNewBtn", "sidebarToggleBtn",
@@ -236,6 +248,9 @@ function bindShellEvents() {
     }
   })();
   applySidebarCollapsed(sidebarCollapsed);
+  state.listDensity = loadListDensity();
+  applyListDensity();
+  el.densityBtn?.addEventListener("click", toggleListDensity);
   el.sidebarToggleBtn?.addEventListener("click", () => {
     const next = !document.body.classList.contains("sidebar-collapsed");
     applySidebarCollapsed(next);
@@ -293,8 +308,23 @@ function bindAppEvents() {
   });
 
   el.tagList?.addEventListener("click", (event) => {
+    const more = event.target.closest("[data-tag-more]");
+    if (more) {
+      event.stopPropagation();
+      openTagMenu(more, more.dataset.tagMore);
+      return;
+    }
     const tag = event.target.closest("[data-tag]");
     if (!tag) return;
+    saveActive();
+    setView("tag", { tag: tag.dataset.tag });
+  });
+  el.tagList?.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    if (event.target.closest("[data-tag-more]")) return;
+    const tag = event.target.closest("[data-tag]");
+    if (!tag) return;
+    event.preventDefault();
     saveActive();
     setView("tag", { tag: tag.dataset.tag });
   });
@@ -303,6 +333,7 @@ function bindAppEvents() {
 
   el.newNoteBtn?.addEventListener("click", createNote);
   el.emptyTrashBtn?.addEventListener("click", emptyTrash);
+  el.deleteTagBtn?.addEventListener("click", () => deleteTag(state.tag));
 
   el.sortBtn?.addEventListener("click", () => {
     openMenu(el.sortBtn, [
@@ -405,6 +436,9 @@ function bindAppEvents() {
   document.addEventListener("keydown", handleKeyboard);
   window.addEventListener("dianwo:settingschange", (event) => {
     state.settings = { ...state.settings, ...event.detail };
+    if (event.detail.defaultEditorMode) {
+      state.lastMode = event.detail.defaultEditorMode === "markdown" ? "markdown" : "plain";
+    }
     if (editor) applySpellcheck();
     setDateFormatMode(state.settings.dateFormat);
     applyStorageVisibility();
@@ -415,6 +449,7 @@ function bindAppEvents() {
       setSaveStatus("dirty");
     }
     updateWordCountVisibility();
+    updateStorage();
     renderList();
     if (state.activeNoteId) updateEditorMeta();
   });
@@ -431,9 +466,8 @@ function bindAppEvents() {
 function mountEditor() {
   el.editorToolbar.innerHTML = toolbarHtml();
   const modeButtons = $$("#editorToolbar [data-mode]");
-  $$("#editorToolbar .rich-tools, #editorToolbar .md-tools").forEach(enableStripDrag);
+  $$("#editorToolbar .md-tools").forEach(enableStripDrag);
   editor = new DianwoEditor({
-    rich: el.editorRich,
     mdSource: el.mdSource,
     mdPreview: el.mdPreview,
     mdShell: el.mdShell,
@@ -442,6 +476,7 @@ function mountEditor() {
     onChange: handleEditorChange,
     onModeChange: handleModeChange,
     onLockToggle: toggleLock,
+    onMoreTools: openMarkdownToolsMenu,
     placeholder: "开始写下此刻的想法…",
   });
   applySpellcheck();
@@ -528,71 +563,66 @@ function enableStripDrag(strip) {
 
 function toolbarHtml() {
   return `
-    <div class="mode-toggle" aria-label="编辑模式">
-      <button type="button" data-mode="plain" class="is-active">${icon("file-text", 12)}纯文字</button>
-      <button type="button" data-mode="markdown">${icon("sparkles", 12)}Markdown</button>
+    <div class="mode-toggle" role="group" aria-label="编辑模式">
+      <button type="button" data-mode="plain" class="is-active" aria-label="纯文字" aria-pressed="true">${icon("file-text", 12)}纯文字</button>
+      <button type="button" data-mode="markdown" aria-label="Markdown" aria-pressed="false">${icon("sparkles", 12)}Markdown</button>
     </div>
     <span class="tool-sep"></span>
-    <div class="rich-tools">
-      <button class="tool-btn" type="button" data-action="undo" data-tooltip="撤销">${icon("undo", 16)}</button>
-      <button class="tool-btn" type="button" data-action="redo" data-tooltip="重做">${icon("redo", 16)}</button>
-      <span class="tool-sep"></span>
-      ${selectHtml({
-        className: "toolbar-select",
-        attrs: "data-block-select",
-        ariaLabel: "段落格式",
-        value: "p",
-        options: [
-          ["p", "正文"],
-          ["h1", "标题 1"],
-          ["h2", "标题 2"],
-          ["h3", "标题 3"],
-          ["blockquote", "引用"],
-          ["pre", "代码块"],
-        ],
-      })}
-      <span class="tool-sep"></span>
-      <button class="tool-btn" type="button" data-cmd="bold" data-tooltip="加粗">${icon("bold", 16)}</button>
-      <button class="tool-btn" type="button" data-cmd="italic" data-tooltip="斜体">${icon("italic", 16)}</button>
-      <button class="tool-btn" type="button" data-cmd="underline" data-tooltip="下划线">${icon("underline", 16)}</button>
-      <button class="tool-btn" type="button" data-cmd="strikeThrough" data-tooltip="删除线">${icon("strikethrough", 16)}</button>
-      <button class="tool-btn" type="button" data-cmd="code" data-tooltip="行内代码">${icon("code-2", 16)}</button>
-      <span class="tool-sep"></span>
-      <button class="tool-btn" type="button" data-cmd="insertUnorderedList" data-tooltip="无序列表">${icon("list", 16)}</button>
-      <button class="tool-btn" type="button" data-cmd="insertOrderedList" data-tooltip="有序列表">${icon("list-ordered", 16)}</button>
-      <button class="tool-btn" type="button" data-action="task" data-tooltip="待办清单">${icon("check-square", 16)}</button>
-      <button class="tool-btn" type="button" data-action="codeblock" data-tooltip="代码块">${icon("code", 16)}</button>
-      <button class="tool-btn" type="button" data-action="hr" data-tooltip="分割线">${icon("minus", 16)}</button>
-      <span class="tool-sep"></span>
-      <button class="tool-btn" type="button" data-action="link" data-tooltip="插入链接">${icon("link", 16)}</button>
-      <button class="tool-btn" type="button" data-action="image" data-tooltip="插入图片">${icon("image", 16)}</button>
-      <button class="tool-btn" type="button" data-action="clear" data-tooltip="清除格式">${icon("eraser", 16)}</button>
-    </div>
     <div class="md-tools">
-      <button class="tool-btn" type="button" data-md="bold" data-tooltip="加粗">${icon("bold", 16)}</button>
-      <button class="tool-btn" type="button" data-md="italic" data-tooltip="斜体">${icon("italic", 16)}</button>
-      <button class="tool-btn" type="button" data-md="strike" data-tooltip="删除线">${icon("strikethrough", 16)}</button>
-      <button class="tool-btn" type="button" data-md="code" data-tooltip="行内代码">${icon("code-2", 16)}</button>
+      <button class="tool-btn" type="button" data-md="bold" data-tooltip="加粗" aria-label="加粗">${icon("bold", 16)}</button>
+      <button class="tool-btn" type="button" data-md="italic" data-tooltip="斜体" aria-label="斜体">${icon("italic", 16)}</button>
+      <button class="tool-btn" type="button" data-md="strike" data-tooltip="删除线" aria-label="删除线">${icon("strikethrough", 16)}</button>
+      <button class="tool-btn" type="button" data-md="code" data-tooltip="行内代码" aria-label="行内代码">${icon("code-2", 16)}</button>
       <span class="tool-sep"></span>
-      <button class="tool-btn md-h" type="button" data-md="h1" data-tooltip="一级标题">H1</button>
-      <button class="tool-btn md-h" type="button" data-md="h2" data-tooltip="二级标题">H2</button>
-      <button class="tool-btn md-h" type="button" data-md="h3" data-tooltip="三级标题">H3</button>
-      <button class="tool-btn" type="button" data-md="quote" data-tooltip="引用">${icon("quote", 16)}</button>
+      <button class="tool-btn md-h" type="button" data-md="h1" data-tooltip="一级标题" aria-label="一级标题">H1</button>
+      <button class="tool-btn md-h" type="button" data-md="h2" data-tooltip="二级标题" aria-label="二级标题">H2</button>
+      <button class="tool-btn md-h" type="button" data-md="h3" data-tooltip="三级标题" aria-label="三级标题">H3</button>
+      <button class="tool-btn" type="button" data-md="quote" data-tooltip="引用" aria-label="引用">${icon("quote", 16)}</button>
       <span class="tool-sep"></span>
-      <button class="tool-btn" type="button" data-md="ul" data-tooltip="无序列表">${icon("list", 16)}</button>
-      <button class="tool-btn" type="button" data-md="ol" data-tooltip="有序列表">${icon("list-ordered", 16)}</button>
-      <button class="tool-btn" type="button" data-md="task" data-tooltip="待办清单">${icon("check-square", 16)}</button>
-      <button class="tool-btn" type="button" data-md="codeblock" data-tooltip="代码块">${icon("code", 16)}</button>
-      <button class="tool-btn" type="button" data-md="hr" data-tooltip="分割线">${icon("minus", 16)}</button>
+      <button class="tool-btn" type="button" data-md="ul" data-tooltip="无序列表" aria-label="无序列表">${icon("list", 16)}</button>
+      <button class="tool-btn" type="button" data-md="ol" data-tooltip="有序列表" aria-label="有序列表">${icon("list-ordered", 16)}</button>
+      <button class="tool-btn" type="button" data-md="task" data-tooltip="待办清单" aria-label="待办清单">${icon("check-square", 16)}</button>
+      <button class="tool-btn" type="button" data-md="codeblock" data-tooltip="代码块" aria-label="代码块">${icon("code", 16)}</button>
+      <button class="tool-btn" type="button" data-md="hr" data-tooltip="分割线" aria-label="分割线">${icon("minus", 16)}</button>
       <span class="tool-sep"></span>
-      <button class="tool-btn" type="button" data-md="link" data-tooltip="插入链接">${icon("link", 16)}</button>
-      <button class="tool-btn" type="button" data-md="image" data-tooltip="插入图片">${icon("image", 16)}</button>
+      <button class="tool-btn" type="button" data-md="link" data-tooltip="插入链接" aria-label="插入链接">${icon("link", 16)}</button>
+      <button class="tool-btn" type="button" data-md="image" data-tooltip="插入图片" aria-label="插入图片">${icon("image", 16)}</button>
     </div>
+    <button class="tool-btn md-more-btn" type="button" data-action="more-tools" data-tooltip="更多格式" aria-label="更多格式" aria-haspopup="menu">
+      ${icon("more-horizontal", 16)}
+    </button>
     <span class="toolbar-spacer"></span>
+    <button class="tool-btn md-preview-btn" type="button" data-action="toggle-preview" data-tooltip="预览" aria-label="预览" aria-pressed="false">
+      <span data-icon="eye">${icon("eye", 15)}</span>
+    </button>
     <button class="tool-btn lock-btn" type="button" data-action="lock" data-tooltip="锁定笔记" aria-label="锁定笔记" aria-pressed="false">
       <span data-icon="unlock">${icon("unlock", 15)}</span>
     </button>
   `;
+}
+
+function openMarkdownToolsMenu(anchor) {
+  const run = (type) => () => editor?.applyMarkdown(type);
+  openMenu(anchor, [
+    { id: "bold", label: "加粗", icon: "bold", onSelect: run("bold") },
+    { id: "italic", label: "斜体", icon: "italic", onSelect: run("italic") },
+    { id: "strike", label: "删除线", icon: "strikethrough", onSelect: run("strike") },
+    { id: "code", label: "行内代码", icon: "code-2", onSelect: run("code") },
+    { separator: true },
+    { id: "h1", label: "一级标题", icon: "heading", onSelect: run("h1") },
+    { id: "h2", label: "二级标题", icon: "heading", onSelect: run("h2") },
+    { id: "h3", label: "三级标题", icon: "heading", onSelect: run("h3") },
+    { id: "quote", label: "引用", icon: "quote", onSelect: run("quote") },
+    { separator: true },
+    { id: "ul", label: "无序列表", icon: "list", onSelect: run("ul") },
+    { id: "ol", label: "有序列表", icon: "list-ordered", onSelect: run("ol") },
+    { id: "task", label: "待办清单", icon: "check-square", onSelect: run("task") },
+    { id: "codeblock", label: "代码块", icon: "code", onSelect: run("codeblock") },
+    { id: "hr", label: "分割线", icon: "minus", onSelect: run("hr") },
+    { separator: true },
+    { id: "link", label: "插入链接", icon: "link", onSelect: run("link") },
+    { id: "image", label: "插入图片", icon: "image", onSelect: run("image") },
+  ]);
 }
 
 function handleEditorChange({ source }) {
@@ -605,7 +635,6 @@ function handleEditorChange({ source }) {
 }
 
 function handleModeChange(mode) {
-  state.lastMode = mode;
   el.modeLabel.textContent = mode === "markdown" ? "Markdown" : "纯文字";
 }
 
@@ -644,7 +673,6 @@ function renderSidebar() {
   const navItems = [
     { id: "all", label: "全部笔记", icon: "file-text", count: counts.all },
     { id: "starred", label: "收藏", icon: "star", count: counts.starred },
-    { id: "recent", label: "最近编辑", icon: "clock", count: counts.recent },
     { id: "archived", label: "归档", icon: "archive", count: counts.archived },
     { id: "trash", label: "回收站", icon: "trash", count: counts.trash },
   ];
@@ -652,7 +680,9 @@ function renderSidebar() {
   el.navGroup.innerHTML = navItems
     .map(
       (item) => `
-      <button class="side-item ${state.view === item.id ? "is-active" : ""}" type="button" data-view="${item.id}">
+      <button class="side-item ${state.view === item.id ? "is-active" : ""}" type="button" data-view="${item.id}" ${
+        state.view === item.id ? 'aria-current="page"' : ""
+      }>
         ${icon(item.icon, 16)}
         <span>${item.label}</span>
         ${item.count ? `<span class="side-count">${item.count}</span>` : ""}
@@ -668,7 +698,9 @@ function renderSidebar() {
           ).length;
           return `
             <div class="side-item ${state.view === "notebook" && state.notebookId === notebook.id ? "is-active" : ""}"
-                 role="button" tabindex="0" data-notebook-id="${notebook.id}">
+                 role="button" tabindex="0" data-notebook-id="${notebook.id}" ${
+                   state.view === "notebook" && state.notebookId === notebook.id ? 'aria-current="page"' : ""
+                 }>
               <span class="side-color" style="background:${escapeHtml(notebook.color || "#346ddb")}"></span>
               <span class="truncate" style="flex:1">${escapeHtml(notebook.name)}</span>
               ${count ? `<span class="side-count">${count}</span>` : ""}
@@ -685,15 +717,21 @@ function renderSidebar() {
       tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
     }
   }
-  const tags = [...tagCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14);
+  const tags = [...tagCounts.entries()].sort((a, b) => b[1] - a[1]);
   el.tagList.innerHTML = tags.length
     ? tags
         .map(
           ([tag, count]) => `
-          <button class="side-tag ${state.view === "tag" && state.tag === tag ? "is-active" : ""}" type="button" data-tag="${escapeHtml(tag)}">
+          <div class="side-tag ${state.view === "tag" && state.tag === tag ? "is-active" : ""}" role="button" tabindex="0" data-tag="${escapeHtml(tag)}" ${
+            state.view === "tag" && state.tag === tag ? 'aria-current="page"' : ""
+          }>
             <span>${escapeHtml(tag)}</span>
-            <span style="opacity:.55;font-size:10px">${count}</span>
-          </button>`
+            <span class="side-tag-count">${count}</span>
+            <button class="side-tag-more" type="button" data-tag-more="${escapeHtml(tag)}" aria-label="标签操作">${icon(
+              "more-horizontal",
+              11
+            )}</button>
+          </div>`
         )
         .join("")
     : "";
@@ -701,14 +739,41 @@ function renderSidebar() {
 
 function countNotes() {
   const active = state.notes.filter((note) => !note.deleted && !note.archived);
-  const week = Date.now() - 7 * 86400000;
   return {
     all: active.length,
     starred: active.filter((note) => note.starred).length,
-    recent: active.filter((note) => note.updatedAt >= week).length,
     archived: state.notes.filter((note) => !note.deleted && note.archived).length,
     trash: state.notes.filter((note) => note.deleted).length,
   };
+}
+
+function loadListDensity() {
+  try {
+    return localStorage.getItem(LIST_DENSITY_KEY) === "compact" ? "compact" : "comfortable";
+  } catch {
+    return "comfortable";
+  }
+}
+
+function applyListDensity() {
+  const compact = state.listDensity === "compact";
+  document.documentElement.dataset.listDensity = compact ? "compact" : "comfortable";
+  if (!el.densityBtn) return;
+  el.densityBtn.innerHTML = icon(compact ? "list" : "layout-grid", 17);
+  const label = compact ? "切换为宽松显示" : "切换为紧凑显示";
+  el.densityBtn.dataset.tooltip = label;
+  el.densityBtn.setAttribute("aria-label", label);
+  el.densityBtn.setAttribute("aria-pressed", String(compact));
+}
+
+function toggleListDensity() {
+  state.listDensity = state.listDensity === "compact" ? "comfortable" : "compact";
+  try {
+    localStorage.setItem(LIST_DENSITY_KEY, state.listDensity);
+  } catch {
+    /* ignore */
+  }
+  applyListDensity();
 }
 
 /* ------------------------------ Rendering: list ------------------------------ */
@@ -735,8 +800,10 @@ function renderListHeader() {
   }
 
   const isTrash = state.view === "trash";
+  el.listPane?.classList.toggle("is-trash", isTrash);
   el.newNoteBtn.hidden = isTrash;
   el.emptyTrashBtn.hidden = !isTrash;
+  if (el.deleteTagBtn) el.deleteTagBtn.hidden = state.view !== "tag";
   if (el.starBtn) el.starBtn.hidden = isTrash;
   if (el.shareBtn) el.shareBtn.hidden = isTrash;
 
@@ -751,7 +818,6 @@ function renderListHeader() {
   const filters = [
     { id: "all", label: "全部" },
     { id: "pinned", label: "置顶", icon: "pin" },
-    { id: "starred", label: "收藏", icon: "star" },
     { id: "week", label: "最近 7 天", icon: "clock" },
   ];
   el.filterChips.innerHTML = filters
@@ -785,13 +851,12 @@ function visibleNotes() {
 
   if (state.query) list = list.filter((note) => matchesQuery(note, state.query));
   if (state.filter === "pinned") list = list.filter((note) => note.pinned);
-  else if (state.filter === "starred") list = list.filter((note) => note.starred);
   else if (state.filter === "week") {
     const since = Date.now() - 7 * 86400000;
     list = list.filter((note) => note.updatedAt >= since);
   }
 
-  list = sortNotes(list, state.view === "recent" ? "updated" : state.sort);
+  list = sortNotes(list, state.sort);
   if (state.view !== "trash") {
     list = [
       ...list.filter((note) => note.pinned),
@@ -804,6 +869,9 @@ function visibleNotes() {
 function renderList({ keepScroll = true, animate = false } = {}) {
   const notes = visibleNotes();
   el.listCount.textContent = String(notes.length);
+  if (el.editorEmptyTitle) {
+    el.editorEmptyTitle.textContent = notes.length ? "选择一篇笔记" : "开始记录";
+  }
   const scrollTop = keepScroll ? el.noteList.scrollTop : 0;
   el.noteList.classList.toggle("is-entering", animate);
   el.noteList.innerHTML = "";
@@ -945,17 +1013,9 @@ function getActiveNote() {
   return state.notes.find((note) => note.id === state.activeNoteId) || null;
 }
 
-async function ensureInitialNote() {
-  if (state.activeNoteId) return;
-  const notes = visibleNotes();
-  if (notes.length && window.innerWidth > 820) {
-    selectNote(notes[0].id);
-  }
-}
-
 async function selectNote(id, { focus = false } = {}) {
   if (state.activeNoteId === id) {
-    if (window.innerWidth <= 820) el.workspace.classList.add("is-editor-open");
+    if (window.innerWidth <= 767) el.workspace.classList.add("is-editor-open");
     return;
   }
   await saveActive();
@@ -984,7 +1044,7 @@ async function selectNote(id, { focus = false } = {}) {
   updateWordCount(note.content);
   updateActiveCard();
   revealEditor();
-  if (window.innerWidth <= 820) el.workspace.classList.add("is-editor-open");
+  if (window.innerWidth <= 767) el.workspace.classList.add("is-editor-open");
   if (focus) setTimeout(() => el.noteTitle.focus(), 50);
 }
 
@@ -1351,7 +1411,7 @@ async function editTagsDialog() {
     title: "编辑标签",
     label: "用逗号或空格分隔多个标签",
     value: (note.tags || []).join(", "),
-    placeholder: "工作, 灵感, 待读",
+    placeholder: "名称",
     confirmText: "保存标签",
   });
   if (value === null) return;
@@ -1438,6 +1498,7 @@ async function purgeActive() {
 }
 
 async function emptyTrash() {
+  if (el.emptyTrashBtn?.disabled) return;
   const ok = await confirmDialog({
     title: "清空回收站",
     message: "回收站中的所有笔记将被永久删除，无法恢复。",
@@ -1445,6 +1506,7 @@ async function emptyTrash() {
     danger: true,
   });
   if (!ok) return;
+  if (el.emptyTrashBtn) el.emptyTrashBtn.disabled = true;
   try {
     await api.emptyTrash();
     state.notes = state.notes.filter((note) => !note.deleted);
@@ -1454,6 +1516,8 @@ async function emptyTrash() {
     toast("回收站已清空");
   } catch (error) {
     toast(error.message || "清空失败", "error");
+  } finally {
+    if (el.emptyTrashBtn) el.emptyTrashBtn.disabled = false;
   }
 }
 
@@ -1500,7 +1564,8 @@ function openNoteMenu() {
     });
     items.push({ id: "move", label: "移动到笔记本", icon: "folder-open", onSelect: moveNoteDialog });
     items.push({ id: "tags", label: "编辑标签", icon: "tag", onSelect: editTagsDialog });
-    items.push({ id: "download", label: "下载 Markdown", icon: "download", onSelect: downloadActiveMarkdown });
+    items.push({ id: "download", label: "导出为 Markdown", icon: "download", onSelect: downloadActiveMarkdown });
+    items.push({ id: "download-text", label: "导出为纯文本", icon: "file-text", onSelect: downloadActivePlainText });
     items.push({
       id: "archive",
       label: note.archived ? "移出归档" : "归档笔记",
@@ -1513,14 +1578,28 @@ function openNoteMenu() {
   openMenu(el.noteMoreBtn, items);
 }
 
+function exportBaseName(note) {
+  return (note.title || "note").replace(/[\\/:*?"<>|]/g, "_");
+}
+
 function downloadActiveMarkdown() {
   const note = getActiveNote();
   if (!note) return;
   const raw = note.content || "";
   const body = looksLikeHtml(raw) ? htmlToMarkdown(raw) : raw;
   const markdown = `# ${note.title || "无标题笔记"}\n\n${body}\n`;
-  downloadFile(`${(note.title || "note").replace(/[\\/:*?"<>|]/g, "_")}.md`, markdown, "text/markdown");
-  toast("Markdown 已下载");
+  downloadFile(`${exportBaseName(note)}.md`, markdown, "text/markdown");
+  toast("Markdown 已导出");
+}
+
+function downloadActivePlainText() {
+  const note = getActiveNote();
+  if (!note) return;
+  const raw = note.content || "";
+  const body = looksLikeHtml(raw) ? stripHtml(raw) : markdownToPlain(raw);
+  const text = `${note.title?.trim() || "无标题笔记"}\n\n${body}\n`;
+  downloadFile(`${exportBaseName(note)}.txt`, text, "text/plain;charset=utf-8");
+  toast("纯文本已导出");
 }
 
 /* ------------------------------ Notebooks ------------------------------ */
@@ -1599,6 +1678,65 @@ function openNotebookMenu(anchor, id) {
   ]);
 }
 
+function openTagMenu(anchor, tag) {
+  openMenu(anchor, [
+    {
+      id: "delete",
+      label: "删除标签",
+      icon: "trash",
+      danger: true,
+      onSelect: () => deleteTag(tag),
+    },
+  ]);
+}
+
+async function deleteTag(tag) {
+  if (!tag || tagDeleting) return;
+  tagDeleting = true;
+  if (el.deleteTagBtn) el.deleteTagBtn.disabled = true;
+  try {
+    await saveActive();
+    const affected = state.notes.filter((note) => (note.tags || []).includes(tag));
+    const ok = await confirmDialog({
+      title: "删除标签",
+      message: affected.length
+        ? `确定删除标签「${tag}」吗？这会从 ${affected.length} 条笔记中移除该标签。`
+        : `确定删除标签「${tag}」吗？`,
+      confirmText: "删除",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const results = await Promise.allSettled(
+        affected.map(async (note) => {
+          const tags = (note.tags || []).filter((item) => item !== tag);
+          const result = await api.updateNote(note.id, { tags });
+          return { note, result };
+        })
+      );
+      let failed = 0;
+      for (const item of results) {
+        if (item.status === "fulfilled") Object.assign(item.value.note, item.value.result.note);
+        else failed += 1;
+      }
+      if (state.view === "tag" && state.tag === tag) {
+        setView("all");
+      } else {
+        renderAll();
+        updateEditorMeta();
+        updateStorage();
+      }
+      if (failed) toast("部分笔记的标签删除失败", "error");
+      else toast("标签已删除");
+    } catch (error) {
+      toast(error.message || "删除标签失败", "error");
+    }
+  } finally {
+    tagDeleting = false;
+    if (el.deleteTagBtn) el.deleteTagBtn.disabled = false;
+  }
+}
+
 /* ------------------------------ Views ------------------------------ */
 
 function setView(view, { notebookId = null, tag = null } = {}) {
@@ -1611,9 +1749,7 @@ function setView(view, { notebookId = null, tag = null } = {}) {
   closeSidebar();
   el.workspace.classList.remove("is-editor-open");
   renderAll();
-  const notes = visibleNotes();
-  if (notes.length) selectNote(notes[0].id);
-  else showEmptyEditor();
+  showEmptyEditor();
 }
 
 /* ------------------------------ Sidebar mobile ------------------------------ */
@@ -1690,7 +1826,11 @@ function openSettingsDialog(section = "account") {
 
 async function signOut() {
   await saveActive();
-  await api.logout();
+  try {
+    await api.logout();
+  } catch {
+    /* ignore */
+  }
   setLocalMode(false);
   window.location.replace("login.html");
 }
@@ -1715,7 +1855,7 @@ async function reloadData() {
       if (!active) showEmptyEditor();
       else {
         el.noteTitle.value = active.title || "";
-        editor.setNote(active, state.lastMode || "markdown");
+        editor.setNote(active, state.lastMode || "plain");
         updateEditorMeta();
         updateBreadcrumb();
         updateStarButton();
@@ -1740,7 +1880,7 @@ function openShareDialog() {
   let expiry = note.share?.expiresAt
     ? Math.max(0, Math.round((note.share.expiresAt - Date.now()) / 86400000))
     : 0;
-  let format = ["text", "markdown"].includes(note.share?.format) ? note.share.format : "markdown";
+  let format = ["text", "markdown"].includes(note.share?.format) ? note.share.format : "text";
   const canCustomToken = ["owner", "admin", "premium"].includes(state.user?.role);
   let show = {
     title: note.share?.showTitle !== false,
@@ -1800,7 +1940,7 @@ function openShareDialog() {
             )}打开</button>
           </div>
           <div class="share-option">
-            <div><strong>访问密码</strong><span>${share.hasPassword ? "已设置密码，访客需要输入后查看" : "未设置密码"}</span></div>
+            <div><strong>访问密码</strong><span>${share.hasPassword ? "已设置密码，需要输入后查看" : "未设置密码"}</span></div>
             <span class="badge ${share.hasPassword ? "badge-success" : ""}">${share.hasPassword ? "已开启" : "关闭"}</span>
           </div>
           <div class="divider" style="margin:18px 0"></div>`
@@ -1914,7 +2054,7 @@ function openShareDialog() {
     if (action === "generate") {
       if (state.dirty) await saveActive({ silent: false });
       const days = Number($("#shareExpiry", body)?.value || 0);
-      format = $("#shareFormat", body)?.value || "markdown";
+      format = $("#shareFormat", body)?.value || "text";
       show = Object.fromEntries(
         ["title", "author", "date", "views"].map((key) => [
           key,
@@ -1976,7 +2116,7 @@ function openShareDialog() {
 /* ------------------------------ Search dialog ------------------------------ */
 
 function openSearchDialog() {
-  if (window.innerWidth > 820) {
+  if (window.innerWidth > 767) {
     el.globalSearch?.focus();
     el.globalSearch?.select();
     return;
@@ -2038,7 +2178,7 @@ function openSearchDialog() {
 function handleKeyboard(event) {
   const mod = event.metaKey || event.ctrlKey;
   if (!mod) {
-    if (event.key === "Escape" && el.workspace.classList.contains("is-editor-open") && window.innerWidth <= 820) {
+    if (event.key === "Escape" && el.workspace.classList.contains("is-editor-open") && window.innerWidth <= 767) {
       saveActive();
       el.workspace.classList.remove("is-editor-open");
     }
@@ -2082,13 +2222,20 @@ function updateThemeIcon() {
   }
 }
 
-function updateStorage() {
-  const used = storageUsage();
+async function updateStorage() {
+  if (!el.storageLabel || !el.storageValue || !el.storageBar) return;
+  let used = 0;
+  try {
+    const result = await api.stats();
+    used = Number(result?.stats?.storage) || 0;
+  } catch {
+    used = isLocalMode() ? storageUsage() : 0;
+  }
   const max = 5 * 1024 * 1024;
   const percent = Math.min(100, (used / max) * 100);
   el.storageLabel.textContent = isLocalMode() ? "本地存储" : "云端存储";
   el.storageValue.textContent = byteSize(used);
-  el.storageBar.style.width = `${Math.max(percent, 1.5)}%`;
+  el.storageBar.style.width = used > 0 ? `${Math.max(percent, 1.5)}%` : "0%";
 }
 
 initTheme();

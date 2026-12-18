@@ -1,11 +1,10 @@
 import { icon } from "./icons.js";
 import { htmlToMarkdown, markdownToHtml } from "./markdown.js";
 import { promptDialog, toast } from "./ui.js";
-import { debounce, looksLikeHtml, sanitizeHtml } from "./utils.js";
+import { looksLikeHtml, sanitizeHtml } from "./utils.js";
 
 export class DianwoEditor {
   constructor({
-    rich,
     mdSource,
     mdPreview,
     mdShell,
@@ -14,11 +13,9 @@ export class DianwoEditor {
     onChange = () => {},
     onModeChange = () => {},
     onLockToggle = () => {},
-    onSelection = () => {},
-    onRequestImage = null,
+    onMoreTools = () => {},
     placeholder = "开始写下此刻的想法…",
   }) {
-    this.rich = rich;
     this.mdSource = mdSource;
     this.mdPreview = mdPreview;
     this.mdShell = mdShell;
@@ -27,21 +24,14 @@ export class DianwoEditor {
     this.onChange = onChange;
     this.onModeChange = onModeChange;
     this.onLockToggle = onLockToggle;
-    this.onSelection = onSelection;
-    this.onRequestImage = onRequestImage;
-    this.mode = "markdown";
+    this.onMoreTools = onMoreTools;
+    this.mode = "plain";
     this.preview = false;
     this.noteId = null;
     this.source = "";
     this.readOnly = false;
-    this.savedRange = null;
     this.suppress = false;
-    this.updatePreview = debounce(() => this.renderPreview(), 90);
 
-    this.rich.setAttribute("contenteditable", "true");
-    this.rich.setAttribute("data-placeholder", placeholder);
-    this.rich.setAttribute("spellcheck", "false");
-    this.rich.classList.add("prose");
     this.mdSource.setAttribute("placeholder", placeholder);
 
     this.bind();
@@ -50,41 +40,11 @@ export class DianwoEditor {
   }
 
   bind() {
-    this.rich.addEventListener("input", () => {
-      if (this.suppress || this.readOnly) return;
-      this.syncSourceFromRich();
-      this.emit();
-      this.updateActiveState();
-    });
-    this.rich.addEventListener("keyup", () => this.captureSelection());
-    this.rich.addEventListener("mouseup", () => this.captureSelection());
-    this.rich.addEventListener("focus", () => this.captureSelection());
-    this.rich.addEventListener("blur", () => this.captureSelection());
-
-    this.rich.addEventListener("paste", (event) => this.handlePaste(event));
-    this.rich.addEventListener("drop", (event) => this.handleDrop(event));
-    this.rich.addEventListener("click", (event) => {
-      const checkbox = event.target.closest('input[type="checkbox"]');
-      if (!checkbox || this.readOnly) return;
-      const li = checkbox.closest("li");
-      if (li) li.classList.toggle("done", checkbox.checked);
-      this.emit();
-    });
-
     this.mdSource.addEventListener("input", () => {
       if (this.suppress || this.readOnly) return;
       this.source = this.mdSource.value;
       this.autoGrowSource();
-      this.updatePreview();
       this.emit();
-    });
-    this.mdSource.addEventListener("scroll", () => this.syncPreviewScroll(), { passive: true });
-
-    document.addEventListener("selectionchange", () => {
-      if (document.activeElement === this.rich) {
-        this.captureSelection();
-        this.updateActiveState();
-      }
     });
 
     this.toolbar?.addEventListener("mousedown", (event) => {
@@ -93,7 +53,7 @@ export class DianwoEditor {
     });
 
     this.toolbar?.addEventListener("click", (event) => {
-      const button = event.target.closest("button, custom-select");
+      const button = event.target.closest("button");
       if (!button) return;
       if (button.dataset.action === "lock") {
         event.preventDefault();
@@ -110,69 +70,41 @@ export class DianwoEditor {
         this.applyMarkdown(button.dataset.md);
         return;
       }
-      if (button.dataset.action) {
+      if (button.dataset.action === "preview" || button.dataset.action === "toggle-preview") {
         event.preventDefault();
-        if (button.dataset.action === "preview" || button.dataset.action === "toggle-preview") {
-          // From the plain-text view, switch into Markdown source and open the preview.
-          if (this.mode !== "markdown") {
-            this.setMode("markdown");
-            this.togglePreview(true);
-          } else {
-            this.togglePreview();
-          }
-          return;
-        }
-        if (this.readOnly) return;
-        this.runAction(button.dataset.action);
+        if (this.mode !== "markdown") return;
+        this.togglePreview();
         return;
       }
-      if (button.dataset.cmd) {
+      if (button.dataset.action === "more-tools") {
         event.preventDefault();
-        if (this.readOnly) return;
-        this.restoreSelection();
-        document.execCommand(button.dataset.cmd, false, null);
-        this.rich.focus();
-        this.emit();
-        this.updateActiveState();
+        if (this.readOnly || this.mode !== "markdown" || this.preview) return;
+        this.onMoreTools(button);
       }
     });
 
-    this.toolbar?.addEventListener("change", (event) => {
-      const select = event.target.closest('[data-block-select]');
-      if (!select || this.readOnly) return;
-      this.restoreSelection();
-      this.rich.focus();
-      const value = select.value;
-      if (value === "pre") {
-        document.execCommand("formatBlock", false, "pre");
-      } else {
-        document.execCommand("formatBlock", false, value);
+    this.mdPreview?.addEventListener("change", (event) => {
+      const box = event.target.closest('input[type="checkbox"][data-task-index]');
+      if (!box) return;
+      if (this.readOnly) {
+        box.checked = !box.checked;
+        return;
       }
-      this.emit();
-      this.updateActiveState();
-    });
-
-    this.mdShell?.addEventListener("click", (event) => {
-      if (event.target.closest('[data-action="toggle-preview"], [data-action="preview"]')) {
-        this.togglePreview();
-      }
+      const index = Number(box.dataset.taskIndex);
+      if (!Number.isInteger(index)) return;
+      this.toggleTask(index, box.checked, box);
     });
   }
 
   setPlaceholder(text) {
-    this.rich.setAttribute("data-placeholder", text || "开始写下此刻的想法…");
+    this.mdSource.setAttribute("placeholder", text || "开始写下此刻的想法…");
   }
 
   setReadOnly(readOnly, note = null) {
     this.readOnly = Boolean(readOnly);
-    this.rich.setAttribute("contenteditable", this.readOnly ? "false" : "true");
     this.mdSource.readOnly = this.readOnly;
     this.mdSource.tabIndex = this.readOnly ? -1 : 0;
-    this.rich.tabIndex = this.readOnly ? -1 : 0;
-    if (this.readOnly) {
-      const active = document.activeElement;
-      if (active === this.mdSource || active === this.rich) active.blur();
-    }
+    if (this.readOnly && document.activeElement === this.mdSource) this.mdSource.blur();
     if (note) this.setNote(note);
     this.updateModeChrome();
   }
@@ -184,38 +116,27 @@ export class DianwoEditor {
     const source = looksLikeHtml(raw) ? htmlToMarkdown(sanitizeHtml(raw)) : raw;
     this.source = source;
     this.mdSource.value = source;
-    this.rich.innerHTML = looksLikeHtml(raw) ? sanitizeHtml(raw) : markdownToHtml(source);
     this.preview = false;
     this.mdShell?.classList.remove("show-preview");
     this.renderPreview();
     this.suppress = false;
-    if (mode) this.setMode(mode, { silent: true });
-    if (this.mode === "markdown" && this.preview) {
-      this.mdSource.scrollTop = 0;
-      requestAnimationFrame(() => this.autoGrowSource());
-    } else if (this.mode === "markdown") {
-      this.rich.scrollTop = 0;
-    } else {
-      this.mdSource.scrollTop = 0;
-      requestAnimationFrame(() => this.autoGrowSource());
-    }
+    if (["plain", "markdown"].includes(mode)) this.mode = mode;
+    this.mdSource.scrollTop = 0;
+    requestAnimationFrame(() => this.autoGrowSource());
+    this.updateModeButtons();
     this.updateModeChrome();
-    this.updateActiveState();
   }
 
   clear() {
     this.noteId = null;
     this.suppress = true;
     this.source = "";
-    this.rich.innerHTML = "";
     this.mdSource.value = "";
     this.mdPreview.innerHTML = "";
+    this.preview = false;
+    this.mdShell?.classList.remove("show-preview");
     this.suppress = false;
-  }
-
-  syncSourceFromRich() {
-    this.source = htmlToMarkdown(sanitizeHtml(this.rich.innerHTML));
-    this.mdSource.value = this.source;
+    this.updateModeChrome();
   }
 
   emit() {
@@ -224,81 +145,68 @@ export class DianwoEditor {
 
   setMode(mode, { silent = false } = {}) {
     if (!["plain", "markdown"].includes(mode)) return;
-    if (mode === this.mode) {
-      this.updateModeButtons();
-      this.updateModeChrome();
-      return;
-    }
-    if (mode === "plain") {
-      this.preview = false;
-      this.mdShell?.classList.remove("show-preview");
-      requestAnimationFrame(() => this.autoGrowSource());
-      if (!this.readOnly) this.mdSource.focus();
-    } else {
-      this.rich.innerHTML = markdownToHtml(this.source);
-      this.renderPreview();
-      this.rich.scrollTop = 0;
-      if (!this.readOnly) this.rich.focus();
-    }
+    const changed = mode !== this.mode;
     this.mode = mode;
+    this.preview = false;
+    this.mdShell?.classList.remove("show-preview");
     this.updateModeButtons();
     this.updateModeChrome();
-    if (!silent) this.onModeChange(mode);
+    if (!silent) {
+      if (changed) this.onModeChange(mode);
+      requestAnimationFrame(() => this.mdSource.focus());
+    }
   }
 
   updateModeChrome() {
     const isPlain = this.mode === "plain";
-    const isPreview = this.mode === "markdown" && this.preview;
-    this.rich.hidden = isPlain || isPreview;
-    this.mdShell.hidden = !isPlain && !isPreview;
-    this.mdShell?.classList.toggle("show-preview", isPreview);
-    this.mdShell?.classList.toggle("is-plain", isPlain);
+    const isMarkdown = this.mode === "markdown";
+    const isPreview = isMarkdown && this.preview;
+    if (this.mdShell) {
+      this.mdShell.hidden = false;
+      this.mdShell.classList.toggle("is-plain", isPlain);
+      this.mdShell.classList.toggle("is-markdown", isMarkdown);
+      this.mdShell.classList.toggle("show-preview", isPreview);
+    }
     const toolbar = this.toolbar;
     if (toolbar) {
       toolbar.classList.toggle("is-plain", isPlain);
+      toolbar.classList.toggle("is-markdown", isMarkdown);
       toolbar.classList.toggle("is-preview", isPreview);
-      toolbar.querySelectorAll("[data-cmd], [data-block-select], [data-md]").forEach((el) => {
-        el.disabled = this.readOnly || isPlain;
+      toolbar.querySelectorAll("[data-md]").forEach((el) => {
+        el.disabled = this.readOnly || isPlain || isPreview;
       });
+      const previewBtn = toolbar.querySelector(".md-preview-btn");
+      if (previewBtn) previewBtn.hidden = isPlain;
+      const moreBtn = toolbar.querySelector(".md-more-btn");
+      if (moreBtn) moreBtn.disabled = this.readOnly || isPlain || isPreview;
     }
     this.updatePreviewButton();
     this.updateLockButton();
   }
 
   togglePreview(force) {
-    if (!this.mdShell || this.mode === "plain") return;
-    const next =
-      typeof force === "boolean"
-        ? force
-        : !this.mdShell.classList.contains("show-preview");
+    if (!this.mdShell || this.mode !== "markdown") return;
+    const next = typeof force === "boolean" ? force : !this.preview;
     this.preview = next;
     if (next) {
-      this.mdSource.value = this.source;
-      requestAnimationFrame(() => this.autoGrowSource());
+      this.source = this.mdSource.value;
       this.renderPreview();
-      this.mdSource.focus();
-    } else {
-      this.rich.innerHTML = markdownToHtml(this.source);
-      this.rich.focus();
     }
     this.updateModeChrome();
-    this.emit();
+    if (!next && !this.readOnly) this.mdSource.focus();
   }
 
   updatePreviewButton() {
-    const active = Boolean(this.mdShell?.classList.contains("show-preview"));
-    const buttons = [
-      ...(this.toolbar?.querySelectorAll('[data-action="preview"], [data-action="toggle-preview"]') || []),
-      ...(this.mdShell?.querySelectorAll('[data-action="toggle-preview"]') || []),
-    ];
+    const active = Boolean(this.preview);
+    const buttons = this.toolbar?.querySelectorAll('[data-action="preview"], [data-action="toggle-preview"]') || [];
     buttons.forEach((button) => {
       button.classList.toggle("is-active", active);
       button.setAttribute("aria-pressed", String(active));
-      const label = button.querySelector("[data-preview-label]");
-      if (label) label.textContent = active ? "收起预览" : "预览";
-      if (button.dataset.action === "toggle-preview") {
-        button.setAttribute("data-tooltip", active ? "收起预览" : "展开预览");
-      }
+      const label = active ? "退出预览" : "预览";
+      button.setAttribute("data-tooltip", label);
+      button.setAttribute("aria-label", label);
+      const slot = button.querySelector("[data-icon]");
+      if (slot) slot.innerHTML = icon(active ? "eye-off" : "eye", 15);
     });
   }
 
@@ -330,81 +238,34 @@ export class DianwoEditor {
     if (!this.mdPreview) return;
     const html = markdownToHtml(this.mdSource.value);
     this.mdPreview.innerHTML = html ? `<div class="prose">${html}</div>` : "";
+    this.mdPreview.querySelectorAll('input[type="checkbox"][data-task-index]').forEach((box) => {
+      box.disabled = false;
+    });
   }
 
-  syncPreviewScroll() {
-    if (!this.mdPreview || this.mdShell?.classList.contains("show-preview")) return;
-    const max = this.mdSource.scrollHeight - this.mdSource.clientHeight;
-    if (max <= 0) return;
-    const ratio = this.mdSource.scrollTop / max;
-    this.mdPreview.scrollTop = ratio * (this.mdPreview.scrollHeight - this.mdPreview.clientHeight);
-  }
-
-  captureSelection() {
-    const selection = window.getSelection();
-    if (!selection || !selection.rangeCount) return;
-    const range = selection.getRangeAt(0);
-    if (this.rich.contains(range.commonAncestorContainer)) {
-      this.savedRange = range.cloneRange();
-    }
-  }
-
-  restoreSelection() {
-    if (!this.savedRange) return;
-    try {
-      const selection = window.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(this.savedRange);
-    } catch {
-      /* range may be stale */
-    }
-  }
-
-  async runAction(action) {
-    if (this.readOnly || this.mode === "plain") return;
-    if (this.preview) {
-      if (action === "link" || action === "image") {
-        toast("源码模式下请使用 Markdown 工具栏插入", "info");
+  toggleTask(index, checked, box) {
+    const lines = this.mdSource.value.split("\n");
+    const pattern = /^(\s*(?:>\s*)*(?:[-*+]|\d+\.)\s+)\[([ xX])\]/;
+    let current = 0;
+    for (let i = 0; i < lines.length; i += 1) {
+      const match = lines[i].match(pattern);
+      if (!match) continue;
+      if (current === index) {
+        lines[i] = lines[i].replace(pattern, `$1[${checked ? "x" : " "}]`);
+        this.mdSource.value = lines.join("\n");
+        this.source = this.mdSource.value;
+        this.autoGrowSource();
+        const item = box?.closest("li");
+        if (item) item.classList.toggle("done", checked);
+        this.emit();
+        return;
       }
-      return;
+      current += 1;
     }
-    this.restoreSelection();
-    this.rich.focus();
-
-    if (action === "undo") document.execCommand("undo");
-    else if (action === "redo") document.execCommand("redo");
-    else if (action === "link") await this.insertLink();
-    else if (action === "image") await this.insertImage();
-    else if (action === "task") {
-      document.execCommand(
-        "insertHTML",
-        false,
-        '<ul class="task-list"><li><input type="checkbox" /> 待办事项</li></ul><p><br /></p>'
-      );
-    } else if (action === "codeblock") {
-      const selection = window.getSelection();
-      const text = selection?.toString() || "";
-      document.execCommand(
-        "insertHTML",
-        false,
-        `<pre><code>${text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]))}</code></pre><p><br /></p>`
-      );
-    } else if (action === "hr") {
-      document.execCommand("insertHorizontalRule");
-    } else if (action === "clear") {
-      document.execCommand("removeFormat");
-      document.execCommand("formatBlock", false, "p");
-    } else if (action === "heading") {
-      document.execCommand("formatBlock", false, "h2");
-    }
-    this.captureSelection();
-    this.emit();
-    this.updateActiveState();
   }
 
-  // Insert Markdown syntax into the source textarea (Markdown mode only).
   async applyMarkdown(type) {
-    if (this.readOnly) return;
+    if (this.readOnly || this.mode !== "markdown" || this.preview) return;
     const area = this.mdSource;
     const start = area.selectionStart ?? area.value.length;
     const end = area.selectionEnd ?? area.value.length;
@@ -427,9 +288,8 @@ export class DianwoEditor {
       const before = area.value.slice(0, start);
       const after = area.value.slice(end);
       const needNl = before && !before.endsWith("\n") ? "\n" : "";
-      const text = markup;
-      area.value = `${before}${needNl}${text}\n${after}`;
-      const cursor = before.length + needNl.length + text.length + 1;
+      area.value = `${before}${needNl}${markup}\n${after}`;
+      const cursor = before.length + needNl.length + markup.length + 1;
       this.setSelection(area, cursor, cursor);
       this.afterMarkdownEdit();
     };
@@ -483,7 +343,7 @@ export class DianwoEditor {
         });
         if (!url) return;
         const safe = /^(https?:|mailto:|[./#])/i.test(url) ? url : `https://${url}`;
-        wrap(`[`, `](${safe})`);
+        wrap("[", `](${safe})`);
         break;
       }
       case "image": {
@@ -512,48 +372,6 @@ export class DianwoEditor {
   afterMarkdownEdit() {
     this.source = this.mdSource.value;
     this.autoGrowSource();
-    this.updatePreview();
-    this.emit();
-  }
-
-  async insertLink() {
-    this.captureSelection();
-    const selectionText = window.getSelection()?.toString() || "";
-    const url = await promptDialog({
-      title: "插入链接",
-      label: "链接地址",
-      placeholder: "https://example.com",
-      confirmText: "插入",
-    });
-    if (!url) return;
-    this.restoreSelection();
-    this.rich.focus();
-    const safe = /^(https?:|mailto:|[./#])/i.test(url) ? url : `https://${url}`;
-    if (selectionText) {
-      document.execCommand("createLink", false, safe);
-    } else {
-      document.execCommand(
-        "insertHTML",
-        false,
-        `<a href="${safe.replace(/"/g, "&quot;")}" target="_blank" rel="noopener noreferrer">${safe}</a>`
-      );
-    }
-    this.captureSelection();
-    this.emit();
-  }
-
-  async insertImage() {
-    this.captureSelection();
-    const url = await this.askImageUrl();
-    if (!url) return;
-    this.restoreSelection();
-    this.rich.focus();
-    document.execCommand(
-      "insertHTML",
-      false,
-      `<img src="${url.replace(/"/g, "&quot;")}" alt="图片" />`
-    );
-    this.captureSelection();
     this.emit();
   }
 
@@ -573,99 +391,17 @@ export class DianwoEditor {
     return url;
   }
 
-  async handlePaste(event) {
-    const items = Array.from(event.clipboardData?.items || []);
-    const imageItem = items.find((item) => item.type.startsWith("image/"));
-    if (imageItem) {
-      event.preventDefault();
-      toast("暂不支持上传图片，请用工具栏「插入图片」填写图片地址", "info");
-      return;
-    }
-
-    const html = event.clipboardData?.getData("text/html");
-    const text = event.clipboardData?.getData("text/plain");
-    if (html) {
-      event.preventDefault();
-      const clean = sanitizeHtml(html);
-      document.execCommand("insertHTML", false, clean);
-      this.emit();
-    } else if (text) {
-      event.preventDefault();
-      const safe = text
-        .split(/\n{2,}/)
-        .map((block) => `<p>${block.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])).replace(/\n/g, "<br />")}</p>`)
-        .join("");
-      document.execCommand("insertHTML", false, safe);
-      this.emit();
-    }
-  }
-
-  handleDrop(event) {
-    const file = Array.from(event.dataTransfer?.files || []).find((item) =>
-      item.type.startsWith("image/")
-    );
-    if (!file) return;
-    event.preventDefault();
-    toast("暂不支持上传图片，请用工具栏「插入图片」填写图片地址", "info");
-  }
-
-  updateActiveState() {
-    if (!this.rich || this.mode !== "markdown" || this.preview) return;
-    const commands = {
-      bold: "bold",
-      italic: "italic",
-      underline: "underline",
-      strikethrough: "strikeThrough",
-      "insertUnorderedList": "insertUnorderedList",
-      "insertOrderedList": "insertOrderedList",
-    };
-    this.toolbar?.querySelectorAll("[data-cmd]").forEach((button) => {
-      const cmd = button.dataset.cmd;
-      if (!(cmd in commands)) return;
-      try {
-        const active = document.queryCommandState(commands[cmd]);
-        button.classList.toggle("is-active", active);
-        button.setAttribute("aria-pressed", String(active));
-      } catch {
-        /* ignore */
-      }
-    });
-
-    const select = this.toolbar?.querySelector("[data-block-select]");
-    if (select) {
-      const selection = window.getSelection();
-      let node = selection?.anchorNode;
-      if (node && node.nodeType === Node.TEXT_NODE) node = node.parentElement;
-      const block = node?.closest?.("h1,h2,h3,h4,h5,h6,blockquote,pre,p,li");
-      let value = "p";
-      if (block) {
-        if (/^H[1-6]$/.test(block.tagName)) value = block.tagName.toLowerCase();
-        else if (block.tagName === "BLOCKQUOTE") value = "blockquote";
-        else if (block.tagName === "PRE") value = "pre";
-        else if (block.tagName === "LI") value = "p";
-      }
-      if ([...select.options].some((option) => option.value === value)) select.value = value;
-    }
-  }
-
   focus() {
-    if (this.mode === "plain" || this.preview) this.mdSource.focus();
-    else this.rich.focus();
+    if (!this.preview && !this.readOnly) this.mdSource.focus();
   }
 
   insertText(text) {
-    if (this.readOnly) return;
-    if (this.mode === "plain" || this.preview) {
-      const start = this.mdSource.selectionStart;
-      const end = this.mdSource.selectionEnd;
-      const value = this.mdSource.value;
-      this.mdSource.value = `${value.slice(0, start)}${text}${value.slice(end)}`;
-      this.mdSource.selectionStart = this.mdSource.selectionEnd = start + text.length;
-      this.mdSource.dispatchEvent(new Event("input"));
-    } else {
-      this.rich.focus();
-      document.execCommand("insertText", false, text);
-      this.emit();
-    }
+    if (this.readOnly || this.preview) return;
+    const start = this.mdSource.selectionStart;
+    const end = this.mdSource.selectionEnd;
+    const value = this.mdSource.value;
+    this.mdSource.value = `${value.slice(0, start)}${text}${value.slice(end)}`;
+    this.mdSource.selectionStart = this.mdSource.selectionEnd = start + text.length;
+    this.mdSource.dispatchEvent(new Event("input"));
   }
 }

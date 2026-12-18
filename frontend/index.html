@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#ffffff" />
-  <meta name="description" content="点我 - 极简，高效的在线记事本。" />
+  <meta name="description" content="点我 - 轻盈、专注的在线记事本。" />
   <meta name="dianwo-api" content="" />
   <title>点我 记事本</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
@@ -41,6 +41,8 @@
         }
         document.documentElement.dataset.theme = id;
         document.documentElement.dataset.density = state.density || "comfortable";
+        document.documentElement.dataset.listDensity =
+          localStorage.getItem("dianwo.listDensity.v1") === "compact" ? "compact" : "comfortable";
         var css = localStorage.getItem("dianwo.theme.css");
         if (css) {
           var style = document.createElement("style");
@@ -120,11 +122,13 @@
               <span class="note-limit" id="noteLimitHint" hidden></span>
             </div>
             <div class="list-head-actions">
+              <button class="icon-btn" id="densityBtn" type="button" aria-label="切换列表密度" data-tooltip="切换为紧凑显示" data-icon="layout-grid"></button>
               <button class="icon-btn" id="sortBtn" type="button" aria-label="排序" data-tooltip="排序" data-icon="sliders"></button>
+              <button class="icon-btn is-danger" id="deleteTagBtn" type="button" aria-label="删除标签" data-tooltip="删除标签" data-icon="trash" hidden></button>
               <button class="btn btn-primary" id="newNoteBtn" type="button">
                 <span data-icon="plus"></span><span>新建</span>
               </button>
-              <button class="btn btn-secondary" id="emptyTrashBtn" type="button" hidden>
+              <button class="btn btn-danger-ghost" id="emptyTrashBtn" type="button" hidden>
                 <span data-icon="trash"></span><span>清空</span>
               </button>
             </div>
@@ -140,7 +144,7 @@
 
       <main class="editor-pane" id="editorPane">
         <div class="editor-empty" id="editorEmpty">
-          <h2>开始记录</h2>
+          <h2 id="editorEmptyTitle">开始记录</h2>
           <div class="empty-actions">
             <button class="btn btn-primary" id="emptyNewBtn" type="button">
               <span data-icon="plus"></span><span>新建笔记</span>
@@ -166,20 +170,12 @@
               <textarea class="editor-title" id="noteTitle" rows="1" placeholder="无标题笔记" maxlength="200"></textarea>
               <div class="editor-meta" id="editorMeta"></div>
               <div class="editor-toolbar" id="editorToolbar" role="toolbar" aria-label="编辑器工具栏"></div>
-              <div class="editor-content prose" id="editorRich" contenteditable="true" data-placeholder="开始写下此刻的想法…"></div>
               <div class="md-shell" id="mdShell" hidden>
                 <div class="md-pane md-pane--source">
-                  <div class="md-pane-label">
-                    <span>纯文本</span>
-                    <div class="md-pane-actions">
-                      <span class="md-pane-hint">支持 Markdown</span>
-                      <button class="md-preview-toggle" type="button" data-action="toggle-preview" aria-pressed="false"><span data-preview-label>预览</span><span data-icon="eye"></span></button>
-                    </div>
-                  </div>
                   <textarea class="md-source" id="mdSource" spellcheck="true" aria-label="纯文本内容"></textarea>
                 </div>
                 <div class="md-pane md-pane--preview">
-                  <div class="md-pane-label"><span>预览</span><span data-icon="eye"></span></div>
+                  <div class="md-pane-label"><span>预览</span></div>
                   <div class="md-preview" id="mdPreview"></div>
                 </div>
               </div>

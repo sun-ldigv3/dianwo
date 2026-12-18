@@ -87,6 +87,17 @@
   padding: 0;
 }
 
+.icon-btn:focus-visible,
+.tool-btn:focus-visible,
+.note-card:focus-visible,
+.side-item:focus-visible,
+.side-tag:focus-visible,
+.filter-chip:focus-visible,
+.menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .btn-icon.btn-sm {
   width: 30px;
 }
@@ -659,12 +670,36 @@ custom-color code {
   position: absolute;
   z-index: 120;
   min-width: 210px;
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
   padding: 5px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow-md);
   animation: menu-in 170ms var(--ease-spring);
+}
+
+.menu.is-scrollable {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong, var(--border)) transparent;
+}
+
+.menu.is-scrollable::-webkit-scrollbar {
+  width: 5px;
+}
+
+.menu.is-scrollable::-webkit-scrollbar-thumb {
+  background: var(--border-strong, var(--border));
+  border-radius: 999px;
+}
+
+.menu.is-scrollable::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 @keyframes menu-in {

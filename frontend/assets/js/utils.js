@@ -484,7 +484,7 @@ export function titleFromContent(html = "") {
 }
 
 export function byteSize(value) {
-  const bytes = new Blob([value]).size;
+  const bytes = typeof value === "number" ? Math.max(0, Math.round(value)) : new Blob([String(value)]).size;
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`;

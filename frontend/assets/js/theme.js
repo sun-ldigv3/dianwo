@@ -142,7 +142,7 @@ export const DEFAULT_THEME = {
   accent: null,
   fontSize: 16,
   lineHeight: 1.78,
-  contentWidth: 760,
+  contentWidth: 820,
   radius: 10,
   fontFamily: "sans",
   density: "comfortable",
@@ -163,11 +163,15 @@ function loadState() {
   try {
     const raw = localStorage.getItem(THEME_KEY);
     const parsed = raw ? JSON.parse(raw) : {};
-    return {
+    const merged = {
       ...DEFAULT_THEME,
       ...parsed,
       customThemes: Array.isArray(parsed.customThemes) ? parsed.customThemes : [],
     };
+    if (Number(parsed.contentWidth) === 760 || Number(parsed.contentWidth) === 900) {
+      merged.contentWidth = DEFAULT_THEME.contentWidth;
+    }
+    return merged;
   } catch {
     return { ...DEFAULT_THEME };
   }
@@ -274,7 +278,7 @@ export function buildThemeCss(current = state, resolved = resolveTheme(current))
   push("--brand-gradient", `linear-gradient(135deg, ${accent} 0%, ${mixColor(accent, "#ffffff", 0.22)} 48%, ${mixColor(accent, "#22b8a6", 0.55)} 100%)`);
   push("--font-size", `${clamp(Number(current.fontSize) || 16, 13, 22)}px`);
   push("--line-height", String(clamp(Number(current.lineHeight) || 1.78, 1.4, 2.2)));
-  push("--content-width", `${clamp(Number(current.contentWidth) || 760, 520, 1100)}px`);
+  push("--content-width", `${clamp(Number(current.contentWidth) || 820, 520, 1100)}px`);
   const radiusRaw = Number(current.radius);
   const radius = Number.isFinite(radiusRaw) ? clamp(radiusRaw, 0, 20) : 10;
   push("--radius", `${radius}px`);
@@ -464,7 +468,7 @@ export function allThemeCards() {
 export function clampThemeValue(key, value) {
   if (key === "fontSize") return clamp(Number(value) || 16, 13, 22);
   if (key === "lineHeight") return clamp(Number(value) || 1.78, 1.4, 2.2);
-  if (key === "contentWidth") return clamp(Number(value) || 760, 520, 1100);
+  if (key === "contentWidth") return clamp(Number(value) || 820, 520, 1100);
   if (key === "radius") {
     const raw = Number(value);
     return clamp(Number.isFinite(raw) ? raw : 10, 0, 20);

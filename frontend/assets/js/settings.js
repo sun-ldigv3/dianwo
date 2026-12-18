@@ -302,14 +302,17 @@ export function openSettings({
 
     $('[data-action="delete-account"]', content).addEventListener("click", async (event) => {
       if (event.currentTarget.disabled || isLocalMode()) return;
+      const trigger = event.currentTarget;
       const password = await promptDialog({
         title: "删除账号",
         label: "请输入登录密码以确认删除",
         placeholder: "输入当前密码",
         confirmText: "确认删除",
         inputType: "password",
+        danger: true,
       });
       if (!password) return;
+      if (trigger) trigger.disabled = true;
       try {
         await api.deleteAccount({ password });
         toast("账号已删除");
@@ -320,6 +323,7 @@ export function openSettings({
         }
       } catch (error) {
         toast(error.message || "删除失败", "error");
+        if (trigger) trigger.disabled = false;
       }
     });
   }
@@ -401,7 +405,9 @@ export function openSettings({
 
     if (isOwnerFlag) {
       bindSiteBox();
-      $('[data-action="reset-site"]', content)?.addEventListener("click", async () => {
+      $('[data-action="reset-site"]', content)?.addEventListener("click", async (event) => {
+        const trigger = event.currentTarget;
+        if (trigger?.disabled) return;
         const ok = await confirmDialog({
           title: "重置站点",
           message: "将删除所有账号、笔记、公告与开关设置，仅保留你当前的站长账号。此操作不可恢复，确定继续吗？",
@@ -409,6 +415,7 @@ export function openSettings({
           danger: true,
         });
         if (!ok) return;
+        if (trigger) trigger.disabled = true;
         try {
           await api.resetSite();
           onAnnouncementChange({ text: "", author: state.user?.name || "站长", updatedAt: 0 });
@@ -416,6 +423,8 @@ export function openSettings({
           await Promise.all([loadAnnouncement(), renderUserManagerEntry(), bindSiteBox()]);
         } catch (error) {
           toast(error.message || "重置失败", "error");
+        } finally {
+          if (trigger) trigger.disabled = false;
         }
       });
     }
@@ -687,7 +696,7 @@ export function openSettings({
     async function runUserPassword(item) {
       const password = await promptDialog({
         title: "设置新密码",
-        label: `为「${item.name || item.username}」设置新密码（至少 8 位）`,
+        label: `为「${item.name || item.username}」设置新密码`,
         placeholder: "输入新密码",
         confirmText: "设置密码",
         maxlength: 200,
@@ -1240,7 +1249,7 @@ export function openSettings({
           <div class="setting-row" style="padding-top:2px">
             <div class="setting-copy">
               <strong>打开笔记时使用</strong>
-              <span>纯文字只显示文字本身；Markdown 显示渲染结果，可开启源码与预览。</span>
+              <span>纯文字只显示文字本身，Markdown 显示渲染结果。</span>
             </div>
             <div class="setting-control">
               <div class="segmented" id="defaultModeSegment">
@@ -1613,14 +1622,17 @@ export function openSettings({
       }
     });
 
-    $('[data-action="clear-data"]', content).addEventListener("click", async () => {
+    $('[data-action="clear-data"]', content).addEventListener("click", async (event) => {
+      const trigger = event.currentTarget;
+      if (trigger?.disabled) return;
       const ok = await confirmDialog({
         title: "清空所有数据",
-        message: "这会删除当前账号的全部笔记和笔记本，且无法撤销。建议先导出一份备份。",
+        message: "这会删除当前账号的全部笔记和笔记本，且无法撤销。",
         confirmText: "确认清空",
         danger: true,
       });
       if (!ok) return;
+      if (trigger) trigger.disabled = true;
       try {
         await api.clearData();
         toast("数据已清空");
@@ -1628,6 +1640,8 @@ export function openSettings({
         onDataChange();
       } catch (error) {
         toast(error.message || "清空失败", "error");
+      } finally {
+        if (trigger) trigger.disabled = false;
       }
     });
   }
